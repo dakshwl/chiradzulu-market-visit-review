@@ -53,15 +53,23 @@ let slot, reviewerId;
 const number = el("number");
 if (pilot || practice) { number.disabled=true; number.closest("label").hidden=true; }
 else if (fieldNumber.test(requestedSet)) number.value=Number(requestedSet);
-const invitation = new URLSearchParams(location.hash.slice(1)).get("team");
-if (invitation) {
-  el("code").value=invitation;
-  history.replaceState(null,"",location.pathname+location.search);
-  try {sessionStorage.setItem("field-team-access",invitation)} catch {}
-} else if (!el("code").value) {
-  try {el("code").value=sessionStorage.getItem("field-team-access")||""} catch {}
+const invitationHelp="Reopen the invitation link from your supervisor, or enter your team code.";
+function readInvitation(){
+  const invitation = new URLSearchParams(location.hash.slice(1)).get("team");
+  const input=el("code");
+  if(invitation){
+    input.value=invitation;
+    history.replaceState(null,"",location.pathname+location.search);
+    try {sessionStorage.setItem("field-team-access",invitation)} catch {}
+    code=invitation;
+  } else if(!input.value){
+    try {input.value=sessionStorage.getItem("field-team-access")||""} catch {}
+  }
+  input.closest("label").hidden=!!input.value;
+  if(!el("login").hidden) status(input.value?"":invitationHelp);
 }
-if(el("code").value) el("code").closest("label").hidden=true;
+readInvitation();
+window.addEventListener("hashchange",readInvitation);
 if(!window.REVIEW_API){
   el("login").hidden=true;
   status("Field review has not opened yet. Your supervisor will share the team invitation when it is ready.");
@@ -101,7 +109,7 @@ el("login").onsubmit=async e=>{
       el("code").value="";
       try {sessionStorage.removeItem("field-team-access")} catch {}
     }
-    status(e.message)
+    status(e.message==="Check the team code." ? invitationHelp : e.message)
   }
 };
 async function show(){
@@ -149,7 +157,9 @@ async function show(){
       el("next").disabled=false;status("Answer saved on this phone.");
     };el("options").append(b)
   }
-  status("Loading photos…");
+  const photoStatus=el("photoStatus");
+  photoStatus.hidden=false;
+  photoStatus.textContent="Loading photos…";
   try{
     await Promise.all(c.visits.map(async(v,i)=>{
       const fig=document.createElement("figure"),button=document.createElement("button"),img=new Image(),cap=document.createElement("figcaption");
@@ -168,10 +178,20 @@ async function show(){
     if(generation!==shown)return;
     ready=true;a.seen||=now();draft.answers[c.id]=a;save();
     for(const b of el("options").querySelectorAll("button"))b.disabled=false;
-    el("next").disabled=!a.decision;status("");
+    el("next").disabled=!a.decision;photoStatus.hidden=true;
   }catch{
     if(generation!==shown)return;
-    status("Photos could not load. Check your connection. ");const retry=document.createElement("button");retry.textContent="Load photos again";retry.onclick=show;el("status").append(retry);
+    photoStatus.textContent="Photos could not load. Check your connection. ";
+    const retry=document.createElement("button");
+    retry.textContent="Load photos again";
+    retry.onclick=show;
+    photoStatus.append(retry);
+    if(assignment.cases.every(item=>draft.answers[item.id]?.decision)){
+      const returnButton=document.createElement("button");
+      returnButton.textContent="Return to submission";
+      returnButton.onclick=()=>move(assignment.cases.length-draft.index);
+      photoStatus.append(" ",returnButton);
+    }
   }
 }
 el("close").onclick=()=>el("zoom").close();
@@ -179,6 +199,7 @@ function move(by){draft.index+=by;if(!save()){draft.index-=by;return}window.scro
 el("back").onclick=()=>move(-1);
 el("next").onclick=()=>{if(ready && draft.answers[assignment.cases[draft.index].id]?.decision)move(1)};
 function finish(){
+  ++shown;
   screen("finish");el("summary").textContent=draft.reviewer+(slot?" · Assignment "+Number(slot):"")+" · "+assignment.cases.length+" cases answered. Send your answers when you have a connection.";
   el("edit").disabled=!!draft.submitting;status("");
 }
@@ -192,6 +213,6 @@ el("send").onclick=async()=>{
     const receipt=await api("/submit", r=>r.text(), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     if(receipt!==draft.session) throw Error("Submission could not be confirmed.");
     draft.receipt=receipt;save();done();
-  }catch(error){if(error.message.includes("already has a submission"))status(error.message);else status("Submission was not confirmed. Your answers are on this phone. Tap Submit all answers again when connected.")}
+  }catch(error){if(error.message.includes("already has a submission"))status(error.message);else if(error.message==="Check the team code.")status("Your answers are on this phone. Reopen your supervisor’s invitation and sign in again to submit.");else status("Submission was not confirmed. Your answers are on this phone. Tap Submit all answers again when connected.")}
   finally{el("send").disabled=false}
 };
