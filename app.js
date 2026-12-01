@@ -41,6 +41,9 @@ function save(){try {localStorage.setItem(key,JSON.stringify(draft));return true
 function screen(id){for(const s of ["login","work","finish"]) el(s).hidden=s!==id}
 const params = new URLSearchParams(location.search);
 const pilot = params.get("preview")==="pilot";
+const requestedSet = params.get("set");
+const practice = requestedSet==="0" || requestedSet==="00";
+const fieldNumber = /^(0?[1-9]|1[0-9]|20)$/;
 async function reviewerDigest(name) {
   const normalized = name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
@@ -48,8 +51,8 @@ async function reviewerDigest(name) {
 }
 let slot, reviewerId;
 const number = el("number");
-if (pilot) { number.required=false; number.closest("label").hidden=true; }
-if (/^(0{1,2}|0?[1-9]|1[0-9]|20)$/.test(params.get("set"))) number.value=Number(params.get("set"));
+if (pilot || practice) { number.disabled=true; number.closest("label").hidden=true; }
+else if (fieldNumber.test(requestedSet)) number.value=Number(requestedSet);
 const invitation = new URLSearchParams(location.hash.slice(1)).get("team");
 if (invitation) {
   el("code").value=invitation;
@@ -69,8 +72,8 @@ el("login").onsubmit=async e=>{
   code=el("code").value.trim();
   try{
     if(!window.REVIEW_API) throw Error("The review link needs to be set up by your supervisor.");
-    if (!pilot && !/^(0{1,2}|0?[1-9]|1[0-9]|20)$/.test(number.value)) throw Error("Enter your assigned number from 0 to 20.");
-    slot=pilot?null:String(Number(number.value)).padStart(2,"0");
+    if (!pilot && !practice && !fieldNumber.test(number.value)) throw Error("Enter your assigned number from 1 to 20.");
+    slot=pilot?null:practice?"00":String(Number(number.value)).padStart(2,"0");
     assignment=await api(slot?"/set-"+slot+".json":"/cases.json", r=>r.json());
     key="fieldreview:"+assignment.version+(slot?":"+slot:"")+":"+name.toLowerCase();
     if(slot==="00" && !localStorage.getItem(key)){
