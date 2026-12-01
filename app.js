@@ -59,6 +59,10 @@ if (invitation) {
   try {el("code").value=sessionStorage.getItem("field-team-access")||""} catch {}
 }
 if(el("code").value) el("code").closest("label").hidden=true;
+if(!window.REVIEW_API){
+  el("login").hidden=true;
+  status("Field review has not opened yet. Your supervisor will share the team invitation when it is ready.");
+}
 el("login").onsubmit=async e=>{
   e.preventDefault(); status("Opening review…");const name=el("name").value.trim();
   if(!name){status("Enter your name.");return}
@@ -69,6 +73,19 @@ el("login").onsubmit=async e=>{
     slot=pilot?null:String(Number(number.value)).padStart(2,"0");
     assignment=await api(slot?"/set-"+slot+".json":"/cases.json", r=>r.json());
     key="fieldreview:"+assignment.version+(slot?":"+slot:"")+":"+name.toLowerCase();
+    if(slot==="00" && !localStorage.getItem(key)){
+      const previous=Object.keys(localStorage).find(k=>{
+        if(!/^fieldreview:practice-[0-9a-f]{12}:00:/.test(k) || !k.endsWith(":00:"+name.toLowerCase()))return false;
+        try {const d=JSON.parse(localStorage.getItem(k));return d.submitting && !d.receipt && d.index===10} catch{return false}
+      });
+      if(previous){
+        const old=JSON.parse(localStorage.getItem(previous));
+        if(/^practice-[0-9a-f]{12}$/.test(old.version)){
+          assignment=await api("/"+old.version+".json",r=>r.json());
+          key=previous;
+        }
+      }
+    }
     draft=JSON.parse(localStorage.getItem(key))||{version:assignment.version,reviewer:name,session:sessionId(),index:0,answers:{}};
     reviewerId=await reviewerDigest(draft.reviewer);
     if(!save()) return;
